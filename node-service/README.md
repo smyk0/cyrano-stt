@@ -27,5 +27,6 @@ npm start
 ```
 
 Defaults to a deterministic `stub` STT provider (no external API key needed)
-so the service runs out of the box. Swap providers via `STT_PROVIDER` in
-`.env` — see `src/providers/index.js` for the plugin contract.
+so the service runs out of the box. Set `STT_PROVIDER=openai` in `.env` (plus
+`OPENAI_API_KEY`) to stream audio to OpenAI's Realtime API instead — see
+`src/providers/index.js` for the plugin contract.

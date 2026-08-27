@@ -8,6 +8,7 @@
 // register it below, then set STT_PROVIDER=<name>.
 const PROVIDERS = {
   stub: () => require('./stubProvider').createSession,
+  openai: () => require('./openaiProvider').createSession,
 };
 
 function createSttProvider() {
