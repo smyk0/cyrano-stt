@@ -33,3 +33,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# node-service
+node-service/node_modules/
+node-service/.env
