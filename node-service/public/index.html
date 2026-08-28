@@ -1,0 +1,299 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Cyrano Line</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 720px;
+      margin: 3rem auto;
+      padding: 0 1rem;
+      background: #0b0d17;
+      color: #e6e6f0;
+    }
+    h1 { font-size: 1.25rem; }
+    p.sub { color: #9494ad; font-size: 0.9rem; }
+    label { display: block; margin-top: 1rem; font-size: 0.9rem; color: #b8b8cc; }
+    input, select {
+      width: 100%; padding: 0.5rem; margin-top: 0.25rem; font-size: 1rem;
+      background: #161825; border: 1px solid #2a2c40; border-radius: 6px; color: #e6e6f0;
+    }
+    button {
+      margin-top: 1.5rem; padding: 0.6rem 1.2rem; font-size: 1rem; cursor: pointer;
+      background: #6d4fe0; border: none; border-radius: 6px; color: white;
+    }
+    button:disabled { cursor: not-allowed; opacity: 0.5; }
+    #status { margin-top: 1.5rem; font-size: 0.9rem; white-space: pre-wrap; }
+    #status.error { color: #ff8585; }
+    #status.ok { color: #7fe0a0; }
+
+    #feed-container { display: none; }
+    #feed-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 1rem; font-size: 0.85rem; color: #9494ad;
+    }
+    #feed-header button {
+      margin-top: 0; padding: 0.35rem 0.8rem; font-size: 0.85rem;
+      background: transparent; border: 1px solid #2a2c40; color: #b8b8cc;
+    }
+    #feed {
+      background: #0f111c; border: 1px solid #1c1e2e; border-radius: 12px;
+      padding: 1.5rem; min-height: 300px; max-height: 70vh; overflow-y: auto;
+    }
+    .speaker-label {
+      font-size: 0.7rem; letter-spacing: 0.08em; color: #7a7a90;
+      margin: 1rem 0 0.35rem;
+    }
+    .row { display: flex; }
+    .row.you { justify-content: flex-end; }
+    .row.counterparty { justify-content: flex-start; }
+    .bubble-group { max-width: 75%; display: flex; flex-direction: column; gap: 0.35rem; }
+    .row.you .bubble-group { align-items: flex-end; }
+    .row.counterparty .bubble-group { align-items: flex-start; }
+    .bubble {
+      padding: 0.55rem 0.9rem; border-radius: 14px; font-size: 0.95rem; line-height: 1.35;
+    }
+    .row.you .bubble { background: #2a2050; border: 1px solid #4a3a90; color: #ede9ff; }
+    .row.counterparty .bubble { background: #171a28; border: 1px solid #262a3d; color: #e6e6f0; }
+    .timestamp { font-size: 0.7rem; color: #6a6a80; font-family: ui-monospace, monospace; margin-top: 0.15rem; }
+    .row.you .timestamp { text-align: right; }
+
+    .pill-row { display: flex; justify-content: center; margin: 0.9rem 0; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.9rem;
+    }
+    .pill .spark { color: #b98bff; }
+    .pill .pill-time { font-family: ui-monospace, monospace; font-size: 0.75rem; color: #8a8aa0; }
+    .pill.cue {
+      background: rgba(109, 79, 224, 0.18); border: 1px solid rgba(150, 120, 255, 0.5);
+      box-shadow: 0 0 12px rgba(150, 120, 255, 0.15);
+    }
+    .pill.hold {
+      background: rgba(120, 120, 140, 0.08); border: 1px solid rgba(120, 120, 140, 0.3);
+    }
+    .pill.hold .spark { color: #8a8aa0; }
+    .call-status { font-weight: 600; margin-right: 0.6rem; }
+    .call-status.live { color: #7fe0a0; }
+    .call-status.ended { color: #8a8aa0; }
+  </style>
+</head>
+<body>
+  <h1>Cyrano Line</h1>
+  <p class="sub">Dials "you" first, then the counterparty, into the same conference, and attaches the audio taps for VAD-triggered whispering.</p>
+
+  <form id="start-form">
+    <label for="you">Your phone (E.164, e.g. +918800934985)</label>
+    <input id="you" name="you" type="tel" placeholder="+91..." required />
+
+    <label for="counterparty">Counterparty phone (E.164)</label>
+    <input id="counterparty" name="counterparty" type="tel" placeholder="+91..." required />
+
+    <label for="domain">Coaching domain</label>
+    <select id="domain" name="domain"></select>
+
+    <button id="submit-btn" type="submit">Start call</button>
+  </form>
+
+  <div id="status"></div>
+
+  <div id="feed-container">
+    <div id="feed-header">
+      <span>
+        <span id="call-status" class="call-status live">● In call</span>
+        <span id="feed-title">Live transcript</span>
+      </span>
+      <button id="new-session-btn" type="button">New session</button>
+    </div>
+    <div id="feed"></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('start-form');
+    const button = document.getElementById('submit-btn');
+    const statusEl = document.getElementById('status');
+    const domainSelect = document.getElementById('domain');
+    const feedContainer = document.getElementById('feed-container');
+    const feedTitle = document.getElementById('feed-title');
+    const callStatus = document.getElementById('call-status');
+    const feed = document.getElementById('feed');
+    const newSessionBtn = document.getElementById('new-session-btn');
+
+    const DOMAIN_LABELS = {
+      sales_pitch: 'Sales Pitch',
+      trip_friend: 'Convince a Friend (Iceland Trip)',
+      hr_recruiting: 'HR Recruiting Pitch',
+    };
+
+    (async () => {
+      try {
+        const res = await fetch('/domains');
+        const data = await res.json();
+        domainSelect.innerHTML = '';
+        for (const domain of data.domains) {
+          const opt = document.createElement('option');
+          opt.value = domain;
+          opt.textContent = DOMAIN_LABELS[domain] || domain;
+          if (domain === data.default) opt.selected = true;
+          domainSelect.appendChild(opt);
+        }
+      } catch (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Failed to load coaching domains: ' + err.message;
+      }
+    })();
+
+    // ---- Live feed rendering ----
+    // Consecutive same-speaker transcript lines are grouped under one
+    // "YOU"/"PROSPECT" label, matching the reference chat-style layout —
+    // each new bubble appends to the current group unless the speaker
+    // changes or a cue/hold pill breaks the run.
+    let currentGroupEl = null;
+    let currentGroupSpeaker = null;
+
+    function resetFeed() {
+      feed.innerHTML = '';
+      currentGroupEl = null;
+      currentGroupSpeaker = null;
+    }
+
+    function appendTranscriptLine(speaker, text, atLabel) {
+      if (currentGroupSpeaker !== speaker) {
+        currentGroupSpeaker = speaker;
+        const label = document.createElement('div');
+        label.className = 'speaker-label';
+        label.textContent = speaker === 'you' ? 'YOU' : 'PROSPECT';
+        feed.appendChild(label);
+
+        const row = document.createElement('div');
+        row.className = 'row ' + speaker;
+        const group = document.createElement('div');
+        group.className = 'bubble-group';
+        row.appendChild(group);
+        feed.appendChild(row);
+        currentGroupEl = group;
+      }
+      // Timestamp moves with the latest bubble in the group, so remove any
+      // previous one before adding this bubble + its own timestamp.
+      const prevTime = currentGroupEl.querySelector('.timestamp');
+      if (prevTime) prevTime.remove();
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+      currentGroupEl.appendChild(bubble);
+
+      const time = document.createElement('div');
+      time.className = 'timestamp';
+      time.textContent = atLabel;
+      currentGroupEl.appendChild(time);
+
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendPill(kind, label, atLabel) {
+      currentGroupSpeaker = null; // next transcript line starts a fresh group
+      const row = document.createElement('div');
+      row.className = 'pill-row';
+      const pill = document.createElement('div');
+      pill.className = 'pill ' + kind;
+      pill.innerHTML =
+        '<span class="spark">✦</span> <span>' +
+        label.replace(/&/g, '&amp;').replace(/</g, '&lt;') +
+        '</span> <span class="pill-time">' + atLabel + '</span>';
+      row.appendChild(pill);
+      feed.appendChild(row);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function connectLiveFeed() {
+      const source = new EventSource('/events');
+      source.onmessage = (e) => {
+        let event;
+        try {
+          event = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (event.type === 'call_started') {
+          resetFeed();
+          feedTitle.textContent = 'Live transcript — ' + (DOMAIN_LABELS[event.domain] || event.domain);
+          callStatus.textContent = '● In call';
+          callStatus.className = 'call-status live';
+        } else if (event.type === 'transcript') {
+          appendTranscriptLine(event.speaker, event.text, event.atLabel);
+        } else if (event.type === 'cue') {
+          appendPill('cue', event.text, event.atLabel);
+        } else if (event.type === 'hold') {
+          appendPill('hold', 'Hold cue', event.atLabel);
+        } else if (event.type === 'call_ended') {
+          // Fires once per leg disconnecting — both legs stopping near-
+          // simultaneously (e.g. "you" hanging up ends the conference for
+          // both, per endConferenceOnExit) would otherwise show this twice.
+          if (callStatus.className === 'call-status ended') return;
+          callStatus.textContent = '● Call ended';
+          callStatus.className = 'call-status ended';
+          const row = document.createElement('div');
+          row.style.textAlign = 'center';
+          row.style.color = '#6a6a80';
+          row.style.fontSize = '0.8rem';
+          row.style.margin = '1rem 0';
+          row.textContent = '— call ended at ' + event.atLabel + ' —';
+          feed.appendChild(row);
+          feed.scrollTop = feed.scrollHeight;
+        }
+      };
+    }
+    connectLiveFeed();
+
+    newSessionBtn.addEventListener('click', () => {
+      feedContainer.style.display = 'none';
+      form.style.display = '';
+      statusEl.textContent = '';
+      statusEl.className = '';
+      resetFeed();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const you = document.getElementById('you').value.trim();
+      const counterparty = document.getElementById('counterparty').value.trim();
+      const domain = domainSelect.value;
+
+      button.disabled = true;
+      statusEl.className = '';
+      statusEl.textContent = 'Dialing... this can take up to ~90s if either side is slow to answer.';
+
+      try {
+        const res = await fetch('/calls/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ you, counterparty, domain }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          statusEl.className = 'error';
+          statusEl.textContent = 'Error: ' + (data.error || res.statusText);
+        } else {
+          statusEl.className = 'ok';
+          statusEl.textContent =
+            'Session started.\n' +
+            'conferenceSid: ' + data.conferenceSid + '\n' +
+            'yourCallSid: ' + data.yourCallSid + '\n' +
+            'counterpartyCallSid: ' + data.counterpartyCallSid;
+          form.style.display = 'none';
+          feedContainer.style.display = 'block';
+        }
+      } catch (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Request failed: ' + err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
